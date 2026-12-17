@@ -16,9 +16,12 @@ export const DEFAULT_THRESHOLD = 4.0; // wrist speed for a HUSS
 
 /** Follows one wrist and decides when it has made a HUSS. */
 export class Hand {
-  constructor(name, threshold = DEFAULT_THRESHOLD) {
+  // dist is how far a sweep has to travel: the web version's sensitivity
+  // setting changes it (the Python version always uses HUSS_DIST).
+  constructor(name, threshold = DEFAULT_THRESHOLD, dist = HUSS_DIST) {
     this.name = name;
     this.threshold = threshold;
+    this.dist = dist;
     this.history = []; // [time, sideways position], the last few frames
     this.speed = 0;
     this.lastHuss = -9;
@@ -87,7 +90,7 @@ export class Hand {
       this.direction &&
       !this.counted &&
       raised &&
-      Math.abs(x - this.startX) >= HUSS_DIST &&
+      Math.abs(x - this.startX) >= this.dist &&
       this.peak >= this.threshold &&
       t - this.startT <= MAX_SWEEP_S &&
       t - this.lastHuss >= COOLDOWN_S

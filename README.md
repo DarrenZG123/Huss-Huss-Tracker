@@ -24,8 +24,15 @@ cd web; python -m http.server 5190     # then open http://localhost:5190
 npm test                               # detection tests (from web/)
 ```
 
+The button bottom right sets how hard a HUSS is: **Easy** (3 shoulder widths/s
+over 0.55 of a shoulder width), **Normal** (4 over 0.8, same as the desktop
+version) or **Hard** (5.5 over 1). Phones start on Easy, since you're closer to
+the camera and swipes run off the edge of a portrait frame. On phones, if the
+sound button says TAP FOR SOUND, tap it; on iPhone the page asks for media
+playback so the silent switch doesn't mute it (iOS 17+).
+
 Add `?src=clip.mp4` to the URL to run on a video file in `web/` instead of the
-camera, and `?threshold=5` to change the HUSS speed. Every push to `main` that
+camera, and `?threshold=5` to override the HUSS speed. Every push to `main` that
 touches `web/` publishes it to GitHub Pages (`.github/workflows/pages.yml`).
 `vercel.json` can serve the same folder on Vercel.
 

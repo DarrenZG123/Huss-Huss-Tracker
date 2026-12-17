@@ -21,10 +21,46 @@ export class HussSound {
     this.muted = false;
   }
 
-  /** Call from a tap or click: browsers only allow audio after one. */
+  /**
+   * Call synchronously inside a tap or click handler, before any await:
+   * phones only let a page make sound if it starts its audio during one.
+   */
+  unlock() {
+    // iPhones mute web audio when the ring/silent switch is on silent,
+    // unless the page says it's playing media.
+    if (navigator.audioSession) {
+      try {
+        navigator.audioSession.type = "playback";
+      } catch {}
+    } else if (!this.keepAlive && /iPhone|iPad|iPod/.test(navigator.userAgent)) {
+      // Older iOS: a silent looping <audio> does the same job.
+      this.keepAlive = new Audio(silentWavUrl());
+      this.keepAlive.loop = true;
+      this.keepAlive.setAttribute("playsinline", "");
+      this.keepAlive.play().catch(() => {});
+    }
+    if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    this.resume();
+    // A moment of silence, played right now, fully unlocks iOS.
+    const blip = this.ctx.createBufferSource();
+    blip.buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+    blip.connect(this.ctx.destination);
+    blip.start();
+  }
+
+  /** Wake the audio up again, e.g. after the camera or a phone call paused it. */
+  resume() {
+    if (this.ctx && this.ctx.state !== "running") this.ctx.resume().catch(() => {});
+  }
+
+  get running() {
+    return !!this.ctx && this.ctx.state === "running";
+  }
+
+  /** Download and decode the husses. Call unlock() first. */
   async start() {
-    if (this.ctx) return this.ctx.resume();
-    this.ctx = new AudioContext();
+    if (!this.ctx) this.unlock();
+    if (this.buffers.length) return;
     const ctx = this.ctx;
     this.buffers = await Promise.all(
       this.urls.map(async (url) => ctx.decodeAudioData(await (await fetch(url)).arrayBuffer())),
@@ -39,6 +75,7 @@ export class HussSound {
 
   /** Start the next huss in the cycle. Returns {name, slowed}. */
   play() {
+    this.resume();
     const slowed = Math.random() < SLOWED_CHANCE;
     const i = this.next;
     this.next = (i + 1) % this.urls.length;
@@ -96,4 +133,25 @@ function makeImpulse(ctx) {
     }
   }
   return ir;
+}
+
+/** A tiny silent WAV, as a blob URL, for the older-iOS keep-alive. */
+function silentWavUrl() {
+  const rate = 8000;
+  const samples = rate / 2; // half a second
+  const bytes = new DataView(new ArrayBuffer(44 + samples * 2));
+  const text = (offset, s) => [...s].forEach((c, i) => bytes.setUint8(offset + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  bytes.setUint32(4, 36 + samples * 2, true);
+  text(8, "WAVEfmt ");
+  bytes.setUint32(16, 16, true);
+  bytes.setUint16(20, 1, true); // PCM
+  bytes.setUint16(22, 1, true); // mono
+  bytes.setUint32(24, rate, true);
+  bytes.setUint32(28, rate * 2, true);
+  bytes.setUint16(32, 2, true);
+  bytes.setUint16(34, 16, true);
+  text(36, "data");
+  bytes.setUint32(40, samples * 2, true);
+  return URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
 }

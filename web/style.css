@@ -101,6 +101,11 @@ canvas {
 .button[aria-pressed="true"] {
   color: #ffbe78;
 }
+.button.attention {
+  color: #0b0d10;
+  background: var(--meter);
+  border-color: var(--meter);
+}
 
 .meter {
   position: relative;
@@ -185,6 +190,10 @@ canvas {
   .tag {
     font-size: 10.5px;
     padding: 6px 7px;
+  }
+  /* Too narrow for the meter and the buttons side by side: meter goes above. */
+  .bottom-left {
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 40px);
   }
   #last {
     max-width: calc(100vw - 32px);

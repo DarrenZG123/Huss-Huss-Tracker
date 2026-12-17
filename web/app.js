@@ -4,7 +4,7 @@ import {
   FilesetResolver,
   PoseLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs";
-import { Hand, COMBO_S, SHOULDER_M, DEFAULT_THRESHOLD } from "./detector.js";
+import { Hand, COMBO_S, SHOULDER_M } from "./detector.js";
 import { HussSound } from "./sounds.js";
 
 const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/wasm";
@@ -13,6 +13,9 @@ const MODEL =
 
 const METER_MAX = 10;
 const POP_LIFE_S = 1.0;
+// How sure the model must be that a shoulder or wrist is in view. Kept low:
+// close to a phone, swipes run right to the edge of the frame.
+const MIN_VISIBLE = 0.3;
 const L_SHOULDER = 11;
 const R_SHOULDER = 12;
 const HAND_POINTS = { Left: [15, 17, 19, 21], Right: [16, 18, 20, 22] }; // wrist, pinky, index, thumb
@@ -23,7 +26,19 @@ const OUTLINE = "#1a2230";
 // ?src=clip.mp4 runs on a video file instead of the camera (for testing).
 const params = new URLSearchParams(location.search);
 const testSource = params.get("src");
-const threshold = Number(params.get("threshold")) || DEFAULT_THRESHOLD;
+// How hard a HUSS is: wrist speed (shoulder widths/s) and how far the swipe
+// travels (shoulder widths). Phones default to Easy: you're closer, the frame
+// is narrow and swipes run off its edges.
+const LEVELS = {
+  EASY: { threshold: 3.0, dist: 0.55 },
+  NORMAL: { threshold: 4.0, dist: 0.8 },
+  HARD: { threshold: 5.5, dist: 1.0 },
+};
+const SAVED = "huss.sensitivity";
+const onPhone = matchMedia("(pointer: coarse)").matches;
+let level = readSaved() || (onPhone ? "EASY" : "NORMAL");
+const urlThreshold = Number(params.get("threshold")) || 0;
+const setting = () => ({ ...LEVELS[level], ...(urlThreshold && { threshold: urlThreshold }) });
 
 const $ = (id) => document.getElementById(id);
 const video = $("video");
@@ -31,7 +46,14 @@ const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
 const sound = new HussSound(["sounds/huss_1.wav", "sounds/huss_2.wav", "sounds/huss_3.wav"]);
 
-const hands = { Left: new Hand("Left", threshold), Right: new Hand("Right", threshold) };
+const hands = {};
+function makeHands() {
+  const { threshold, dist } = setting();
+  for (const name of ["Left", "Right"]) hands[name] = new Hand(name, threshold, dist);
+  $("tick").style.left = `${(threshold / METER_MAX) * 100}%`;
+  $("level").textContent = level;
+}
+makeHands();
 const state = {
   total: 0,
   combo: 0,
@@ -77,6 +99,7 @@ async function start() {
   const go = $("go");
   go.disabled = true;
   go.textContent = "Starting...";
+  sound.unlock(); // must happen inside this tap, before any await
   sound.start().catch((err) => console.error("Sound is off:", err));
   try {
     if (testSource) {
@@ -84,11 +107,17 @@ async function start() {
       video.loop = true;
     } else {
       video.srcObject = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: {
+          facingMode: "user",
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30 },
+        },
         audio: false,
       });
     }
     await video.play();
+    sound.resume(); // starting the camera can pause audio on iPhones
   } catch (err) {
     console.error(err);
     go.disabled = false;
@@ -105,7 +134,6 @@ async function start() {
   if (!landmarker) return;
   $("start").hidden = true;
   $("hud").hidden = false;
-  $("tick").style.left = `${(threshold / METER_MAX) * 100}%`;
   requestAnimationFrame(frame);
 }
 
@@ -180,12 +208,12 @@ function track(result, now, view) {
     const ls = px(L_SHOULDER);
     const rs = px(R_SHOULDER);
     const shoulder = Math.hypot(ls[0] - rs[0], ls[1] - rs[1]);
-    if (Math.min(vis(L_SHOULDER), vis(R_SHOULDER)) > 0.5 && shoulder > 20) {
+    if (Math.min(vis(L_SHOULDER), vis(R_SHOULDER)) > MIN_VISIBLE && shoulder > 20) {
       state.tracking = true;
       const mid = [(ls[0] + rs[0]) / 2, (ls[1] + rs[1]) / 2];
       for (const [name, idx] of Object.entries(HAND_POINTS)) {
         const hand = hands[name];
-        if (vis(idx[0]) < 0.5) {
+        if (vis(idx[0]) < MIN_VISIBLE) {
           hand.reset(); // can't see this wrist clearly
           continue;
         }
@@ -315,15 +343,33 @@ function updateHud(now) {
   const status = $("status");
   status.textContent = state.tracking ? "READY" : "STEP BACK: SHOW SHOULDERS + ARMS";
   status.classList.toggle("warn", !state.tracking);
+  updateSoundButton();
 }
 
 // ---------------------------------------------------------------- controls
 
 function toggleMute() {
+  if (!sound.muted && !sound.running) {
+    sound.unlock(); // "TAP FOR SOUND": this tap turns it on
+    return;
+  }
   sound.muted = !sound.muted;
-  $("mute").textContent = sound.muted ? "MUTED" : "SOUND ON";
   $("mute").setAttribute("aria-pressed", String(sound.muted));
 }
+
+function updateSoundButton() {
+  const label = sound.muted ? "MUTED" : sound.running ? "SOUND ON" : "TAP FOR SOUND";
+  const button = $("mute");
+  if (button.textContent !== label) button.textContent = label;
+  button.classList.toggle("attention", label === "TAP FOR SOUND");
+}
+
+// Phones pause audio when the camera starts, after calls, when the tab is
+// hidden... Any tap, or coming back to the tab, tries to wake it again.
+window.addEventListener("pointerdown", () => sound.resume());
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) sound.resume();
+});
 
 function resetCount() {
   Object.assign(state, { total: 0, combo: 0, best: 0, lastHuss: -9 });
@@ -332,6 +378,23 @@ function resetCount() {
 
 $("mute").addEventListener("click", toggleMute);
 $("reset").addEventListener("click", resetCount);
+$("level").addEventListener("click", () => {
+  const names = Object.keys(LEVELS);
+  level = names[(names.indexOf(level) + 1) % names.length];
+  try {
+    localStorage.setItem(SAVED, level);
+  } catch {}
+  makeHands();
+});
+
+function readSaved() {
+  try {
+    const saved = localStorage.getItem(SAVED);
+    return saved in LEVELS ? saved : null;
+  } catch {
+    return null;
+  }
+}
 window.addEventListener("keydown", (e) => {
   if (e.key === "m" || e.key === "M") toggleMute();
   if (e.key === "r" || e.key === "R") resetCount();
