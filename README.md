@@ -9,7 +9,8 @@ relative to your shoulders and in shoulder widths per second, so leaning,
 walking and how far you stand from the camera don't matter.
 
 There are two versions: a desktop app in Python, and a web version in `web/`
-that runs entirely in the browser (phones too), deployed on Vercel.
+that runs entirely in the browser, phones too. Try the web version at
+**https://darrenzg123.github.io/Huss-Huss-Tracker/**.
 
 ## Web version
 
@@ -24,8 +25,9 @@ npm test                               # detection tests (from web/)
 ```
 
 Add `?src=clip.mp4` to the URL to run on a video file in `web/` instead of the
-camera, and `?threshold=5` to change the HUSS speed. Vercel serves `web/` as
-is (`vercel.json`); every push to GitHub deploys.
+camera, and `?threshold=5` to change the HUSS speed. Every push to `main` that
+touches `web/` publishes it to GitHub Pages (`.github/workflows/pages.yml`).
+`vercel.json` can serve the same folder on Vercel.
 
 ## Run it (desktop)
 
