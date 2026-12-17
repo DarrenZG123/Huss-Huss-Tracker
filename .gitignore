@@ -3,3 +3,6 @@ __pycache__/
 .cache/
 models/
 *.mp4
+
+.vercel
+.env*

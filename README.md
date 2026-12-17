@@ -8,7 +8,26 @@ It runs MediaPipe pose tracking on your webcam. Each wrist's speed is measured
 relative to your shoulders and in shoulder widths per second, so leaning,
 walking and how far you stand from the camera don't matter.
 
-## Run it
+There are two versions: a desktop app in Python, and a web version in `web/`
+that runs entirely in the browser (phones too), deployed on Vercel.
+
+## Web version
+
+Plain HTML and JavaScript, no build step: MediaPipe's browser library loads
+from a CDN, the camera comes from the browser, and the husses play through Web
+Audio. `web/detector.js` and `web/sounds.js` are ports of `Hand` in
+`huss_tracker.py` and of `sounds.py`: keep them in step.
+
+```powershell
+cd web; python -m http.server 5190     # then open http://localhost:5190
+npm test                               # detection tests (from web/)
+```
+
+Add `?src=clip.mp4` to the URL to run on a video file in `web/` instead of the
+camera, and `?threshold=5` to change the HUSS speed. Vercel serves `web/` as
+is (`vercel.json`); every push to GitHub deploys.
+
+## Run it (desktop)
 
 ```powershell
 uv run huss_tracker.py
